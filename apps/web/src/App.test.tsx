@@ -72,6 +72,7 @@ const library = (
   setRecipeSwap: vi.fn(async () => {}),
   swapFit: vi.fn(async () => null),
   localPlaces: vi.fn(async () => []),
+  seasonalRecipes: vi.fn(async () => new Map()),
   favoritePlaces: vi.fn(async () => []),
   setFavoritePlace: vi.fn(async () => {}),
   localPreferences: vi.fn(async () => ({})),

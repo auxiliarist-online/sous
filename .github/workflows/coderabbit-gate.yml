@@ -21,6 +21,7 @@ on:
     types: [submitted, dismissed]
 
 permissions:
+  checks: read
   contents: read
   pull-requests: read
   statuses: read
@@ -66,6 +67,18 @@ jobs:
               --jq '[.[] | select(.context == "CodeRabbit" and .creator.login == "coderabbitai[bot]")]
                     | first // {} | select(.state == "success" and .description == "Review completed")
                     | 1' | wc -l | tr -d ' ')
+            # Since late November 2026 CodeRabbit reports as a check run from its
+            # own app instead of a commit status; count that too. As with the
+            # status, only its newest run counts, and its result line must match
+            # exactly ("Review skipped" and "Review rate limited" also succeed).
+            runs=$(gh api "repos/$REPO/commits/$head/check-runs?check_name=CodeRabbit&per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "coderabbitai")]
+                    | sort_by(.started_at) | last // {}
+                    | select(.status == "completed" and .conclusion == "success"
+                        and ((.output.summary // "") | split("\n") | first)
+                          == "Result: Success - Review completed")
+                    | 1' | wc -l | tr -d ' ')
+            done=$((done + runs))
             left=$(gh api --paginate "repos/$REPO/pulls/$PR/reviews" \
               --jq ".[] | select(.user.login == \"coderabbitai[bot]\")
                         | select(.commit_id == \"$head\") | .state" | wc -l | tr -d ' ')
