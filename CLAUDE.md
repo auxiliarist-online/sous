@@ -22,6 +22,6 @@ Meal planner: discover recipes, plan the week under a dollar budget, and get a s
 
 ## Reviewing
 
-Two reviewers: the Claude review (`.github/workflows/claude-review.yml`, on each new PR) and CodeRabbit (`.coderabbit.yaml`, free open-source plan, about one review an hour). **A PR is finished only when the "CodeRabbit approved" check passes**: CodeRabbit's approval of the PR's latest commit, or its approval of an earlier one plus a finished review of the latest that found nothing, read from its commit status or its check run (`.github/workflows/coderabbit-gate.yml`). Under 10 stars it doesn't review on its own, and it ignores bots: after each push, comment `@coderabbitai review` from a person's account.
+Code review: a Claude reviewer subagent runs from the author's Claude Code session after each `gh pr create` or push to a PR branch, using Anthropic's code-review plugin method. It posts inline comments marked Blocking or Minor and a summary with a merge confidence score from 1 to 5, and sets the `claude-review` commit status. **A PR is finished only when `claude-review` is success on its latest commit** (required by the `main` ruleset), plus CI. The `.github/workflows/claude-review.yml` Action also comments on new PRs; it doesn't gate merging.
 
 Focus on correctness, security (RLS, SSRF, secrets), and the rules above. Skip style nits that ruff, prettier, or oxlint already enforce.
