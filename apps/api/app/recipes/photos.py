@@ -558,7 +558,8 @@ def _nutrition(text: str) -> bool:
     if rest == text:
         return False
     rest = re.sub(r"\b\d[\d,.]*\s*(?:g|mg|mcg|µg|%)?(?!\w)", " ", rest)
-    return not re.search(r"[A-Za-z]{2}", rest)
+    # Any other word, even a unit ("1 c sugar"), makes it an ingredient.
+    return not re.search(r"[A-Za-z]", rest)
 
 
 # A line ending mid-phrase: the next line carries on.
@@ -713,6 +714,9 @@ def _panel(lines: list[Line]) -> set[int]:
             ):
                 out.add(id(ln))
                 break
+    # A panel gives amounts; nutrient words alone ("sugar", "fat") are not one.
+    if not any(re.search(r"\d", ln.text) for ln in lines if id(ln) in out):
+        return set()
     return out
 
 
@@ -857,6 +861,8 @@ def _run(every: list[Line], ln: Line) -> list[Line]:
                 or STEP_NUMBER.match(o.text)
                 or len(o.text.split()) > 8
                 or _nutrition(o.text)
+                # An ornament Vision read as a letter or two ("#T").
+                or sum(ch.isalnum() for ch in o.text) < 3
             ):
                 continue
             for r in run:
@@ -1308,7 +1314,9 @@ def recipe_from_pages(pages: list[list[Block]]) -> Draft:
                         break
                     if ln in title_lines:
                         continue
-                    if id(ln) in panel or _nutrition(ln.text):
+                    # Off a panel, only a label with its amount ("Fat 3 g"):
+                    # a bare "sugar" is more likely a wrapped ingredient.
+                    if id(ln) in panel or (_nutrition(ln.text) and re.search(r"\d", ln.text)):
                         # A nutrition panel; its servings line counts first.
                         _meta(ln.text, draft)
                         continue
@@ -1379,12 +1387,17 @@ def recipe_from_pages(pages: list[list[Block]]) -> Draft:
 
                 if (
                     last_item
-                    and _right_below(last_item[-1], lines[0])
-                    and _continues(
-                        last_item[-1],
-                        lines[0],
-                        min(ln.left for ln in last_item),
-                        lower_items=lower_items,
+                    and (
+                        (
+                            _right_below(last_item[-1], lines[0])
+                            and _continues(
+                                last_item[-1],
+                                lines[0],
+                                min(ln.left for ln in last_item),
+                                lower_items=lower_items,
+                            )
+                        )
+                        or (len(lines) == 1 and _beside(last_item[-1], lines[0]))
                     )
                     and not QUANTITY.match(lines[0].text)
                     and not STEP_NUMBER.match(lines[0].text)
@@ -1450,7 +1463,22 @@ def _subtitle(ln: Line, title: list[Line]) -> bool:
         ln.height < 0.9 * size
         and 0 <= ln.top - max(t.bottom for t in title) < 4 * size
         and abs(own - centre) < 0.05 * max(right - left, 1.0) + size
-        and abs(ln.left - left) > size
+        # Not lined up with the title's left edge, as a heading under a
+        # left-set title would be.
+        and abs(ln.left - left) > 0.5 * size
+    )
+
+
+def _beside(prev: Line, ln: Line) -> bool:
+    """Whether a line carries on another from just to its right, on the same
+    row: a handwritten card's "3 eggs" ... "separated", which Vision reads
+    as two blocks. Only a lower-case word or a dash; a line in a second
+    column of the list starts an item of its own."""
+    size = max(prev.height, ln.height, 1.0)
+    return (
+        abs(_middle(prev) - _middle(ln)) < 0.5 * size
+        and 0 <= ln.left - prev.right < 4 * size
+        and bool(re.match(r"^(?:[-–—]\s*)?[a-z]", ln.text))
     )
 
 

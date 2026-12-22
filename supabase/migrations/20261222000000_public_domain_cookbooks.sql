@@ -4,6 +4,13 @@
 -- reader's test pages; scripts/import_photo_recipes.py loads the recipes,
 -- checked by hand against each page. Steps are stored and shown, crediting
 -- the book in each recipe's summary.
+--
+-- Rights are per domain, so this covers every archive.org URL, though only
+-- these old books are public domain. That's safe as things stand: nothing is
+-- crawled from archive.org, a user's own import stays private (publishing
+-- takes added_by is null), and its book reader pages carry no recipe markup
+-- for the URL importer to read steps from. A source for in-copyright books
+-- there would need rights per recipe instead.
 insert into public.recipe_sources (
   name, domain, homepage_url, content_rights, crawl_enabled,
   license_name, license_url, attribution, crawl_notes
