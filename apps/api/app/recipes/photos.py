@@ -45,6 +45,8 @@ class Line:
     top: float = 0.0
     right: float = 0.0
     bottom: float = 0.0
+    # Starts with a bullet ("■ 2 cups macaroni"): always a new item.
+    bullet: bool = False
 
 
 @dataclass
@@ -196,19 +198,35 @@ class _Word:
     spaced: bool
     # Broken across lines with a hyphen.
     hyphen: bool
+    # A bullet came before it (and was left out of its text).
+    bullet: bool = False
     # The middle of its left and right ends, to follow a sloping line.
     start: Point = (0.0, 0.0)
     end: Point = (0.0, 0.0)
 
 
+# What a list's bullets read as: these start an item and aren't its text.
+BULLETS = frozenset("■□▪▫●•◦○◆◇♦►▶▸➤➢✓✔☐▢❑❏⚫⚪‣∙◉")
+
+
 def _word(w: dict[str, Any], upright: Callable[[Point], Point]) -> _Word | None:
     """One Vision word, upright, with its true height (the box's side, which
-    stays right on curved or tilted text)."""
-    text, brk = "", None
-    for s in w.get("symbols") or []:
+    stays right on curved or tilted text). Bullets in front ("■2") are left
+    out of its text and its confidence (Vision is rarely sure of a bullet),
+    and noted; a word that's only bullets has empty text."""
+    symbols = w.get("symbols") or []
+    lead = 0
+    while lead < len(symbols) and symbols[lead].get("text", "") in BULLETS:
+        lead += 1
+    text, brk, sure = "", None, []
+    for s in symbols[lead:]:
         text += s.get("text", "")
         brk = ((s.get("property") or {}).get("detectedBreak") or {}).get("type")
-    if not text:
+        if "confidence" in s:
+            sure.append(float(s["confidence"]))
+    bullet = lead > 0 or text[:1] in BULLETS
+    text = text.lstrip("".join(BULLETS))
+    if not text and not bullet:
         return None
     raw = _points(w.get("boundingBox") or {})
     pts = [upright(p) for p in raw] or [(0.0, 0.0)]
@@ -227,12 +245,31 @@ def _word(w: dict[str, Any], upright: Callable[[Point], Point]) -> _Word | None:
         right=max(xs),
         bottom=max(ys),
         height=height,
-        confidence=float(w.get("confidence", 1.0)),
+        confidence=min(sure) if sure else float(w.get("confidence", 1.0)),
         spaced=brk in ("SPACE", "SURE_SPACE", "EOL_SURE_SPACE", "LINE_BREAK"),
         hyphen=brk == "HYPHEN",
+        bullet=bullet,
         start=start,
         end=end,
     )
+
+
+def _words(raw: list[dict[str, Any]], upright: Callable[[Point], Point]) -> list[_Word]:
+    """A paragraph's words, upright; a bullet read as a word of its own marks
+    the word after it instead."""
+    out: list[_Word] = []
+    pending = False
+    for w in raw:
+        word = _word(w, upright)
+        if word is None:
+            continue
+        if not word.text:
+            pending = True
+            continue
+        word.bullet = word.bullet or pending
+        pending = False
+        out.append(word)
+    return out
 
 
 def _lines(words: list[_Word]) -> list[Line]:
@@ -266,12 +303,15 @@ def _lines(words: list[_Word]) -> list[Line]:
             out.append(
                 Line(
                     text=text,
-                    height=sum(w.height for w in row) / len(row),
+                    # The middle word's: a brace or a bracket beside the
+                    # words ("Carrot } ½ cup each") doesn't make it a title.
+                    height=sorted(w.height for w in row)[len(row) // 2],
                     confidence=min(w.confidence for w in row),
                     left=min(w.left for w in row),
                     top=min(w.top for w in row),
                     right=max(w.right for w in row),
                     bottom=max(w.bottom for w in row),
+                    bullet=row[0].bullet,
                 )
             )
     return sorted(out, key=lambda ln: ln.top)
@@ -296,8 +336,7 @@ def blocks_of(annotation: dict[str, Any]) -> list[Block]:
                 page_height=height,
             )
             for p in b.get("paragraphs") or []:
-                words = [w for w in (_word(w, upright) for w in p.get("words") or []) if w]
-                lines = _lines(words)
+                lines = _lines(_words(p.get("words") or [], upright))
                 if lines:
                     block.paragraphs.append(lines)
             if block.paragraphs:
@@ -314,6 +353,14 @@ def reading_order(blocks: list[Block]) -> list[Block]:
         return list(blocks)
     columns = _split(blocks, across=False)
     if len(columns) > 1:
+        cut = _aligned_headings(columns)
+        if cut is not None:
+            # Sections side by side ("Dough" | "Other Layers"): read the rows
+            # of sections in turn, so a list carried into the next column
+            # stays under its heading.
+            upper = [b for b in blocks if b.bottom <= cut]
+            lower = [b for b in blocks if b.bottom > cut]
+            return reading_order(upper) + reading_order(lower)
         return [b for col in columns for b in reading_order(col)]
     bands = _split(blocks, across=True)
     if len(bands) == 1:
@@ -321,10 +368,12 @@ def reading_order(blocks: list[Block]) -> list[Block]:
     # Bands that each have columns are one stretch of columns (a cut across
     # them would read the columns side by side, a row at a time): keep them
     # together, so each column is read through.
+    # A header row (a card's title beside its author) isn't a stretch of
+    # columns, though it has two parts: it's read before what's below.
     regions: list[list[Block]] = []
     in_columns = False
     for band in bands:
-        has_columns = len(_split(band, across=False)) > 1
+        has_columns = len(_split(band, across=False)) > 1 and not _header_row(band)
         if regions and has_columns and in_columns:
             regions[-1].extend(band)
         else:
@@ -333,6 +382,48 @@ def reading_order(blocks: list[Block]) -> list[Block]:
     if len(regions) == 1:
         regions = bands
     return [b for region in regions for b in reading_order(region)]
+
+
+def _aligned_headings(columns: list[list[Block]]) -> float | None:
+    """Where to cut a page across when section headings in two columns sit
+    on one row (the top of the highest such row below the columns' first
+    text), so no block crosses the cut; None when there's no such row."""
+
+    def headings(col: list[Block]) -> list[Line]:
+        out = []
+        for b in col:
+            for p in b.paragraphs:
+                ln = p[0]
+                if (
+                    len(ln.text.split()) <= 4
+                    and not QUANTITY.match(ln.text)
+                    and re.match(r"[A-Z]", ln.text)
+                    and not ln.text.endswith(".")
+                ):
+                    out.append(ln)
+        return out
+
+    found = [headings(c) for c in columns]
+    tops = min(b.top for c in columns for b in c)
+    for i, left in enumerate(found):
+        for right in found[i + 1 :]:
+            for a in left:
+                for b in right:
+                    size = max(a.height, b.height, 1.0)
+                    if abs(_middle(a) - _middle(b)) < 0.5 * size and a.top - tops > 2 * size:
+                        cut = min(a.top, b.top) - 0.25 * size
+                        crossing = any(blk.top < cut < blk.bottom for col in columns for blk in col)
+                        if not crossing:
+                            return cut
+    return None
+
+
+def _header_row(band: list[Block]) -> bool:
+    """A band of one row of text with no ingredient in it: a title and a
+    byline ("POUND CAKE … B. Tate"), not a row of a two-column list."""
+    lines = [ln for b in band for p in b.paragraphs for ln in p]
+    one_row = all(ln.top < o.bottom and o.top < ln.bottom for ln in lines for o in lines)
+    return one_row and not any(QUANTITY.match(ln.text) for ln in lines)
 
 
 def _split(blocks: list[Block], across: bool) -> list[list[Block]]:
@@ -363,7 +454,16 @@ QUANTITY = re.compile(
     r"(?:(?:about|approx\.?|approximately|roughly|scant|heaping|generous)\s+(?=[\d½⅓⅔¼¾⅛⅜⅝⅞]))?"
     r"(?:\d+(?:[.,/]\d+)?|[½⅓⅔¼¾⅛⅜⅝⅞]"
     r"|(?:a|an|one|two|three|four|five|six|eight|twelve|half|a few|several|pinch|"
-    r"dash|handful|large|small|medium|juice of|zest of)\b)",
+    r"dash|handful|large|small|medium|juice of|zest of)\b"
+    # A unit with its amount lost ("cup rice": Vision missed a stacked ½).
+    r"|(?:cups?|cupfuls?|tablespoons?|tablespoonfuls?|teaspoons?|teaspoonfuls?|tbsp|tsp|"
+    r"pounds?|lbs?|ounces?|ozs?|pints?|quarts?|qts?|c|t)\.?(?=\s+(?-i:[a-z])))",
+    re.I,
+)
+# An item whose amount Vision lost: to check.
+UNIT_FIRST = re.compile(
+    r"^\s*(?:cups?|cupfuls?|tablespoons?|tablespoonfuls?|teaspoons?|teaspoonfuls?|tbsp|tsp|"
+    r"pounds?|lbs?|ounces?|ozs?|pints?|quarts?|qts?|c|t)\.?(?=\s+(?-i:[a-z]))",
     re.I,
 )
 _DURATION = (
@@ -378,6 +478,8 @@ TIMES = {
 }
 SERVES = [
     re.compile(r"\bserv(?:es|ings?)\b\D{0,10}?(\d+(?:\.\d+)?)", re.I),
+    # "Sufficient for 3 or 4 persons" (old English books), "Sirve: 6 porciones".
+    re.compile(r"\b(?:sufficient for|sirve)\D{0,4}?(\d+)", re.I),
     re.compile(r"\b(\d+(?:\.\d+)?)\s+servings?\b", re.I),
     # "Makes 4", "Makes 6 portions"; not "Makes about 8 cups" or "one 9-inch pie".
     re.compile(r"\b(?:makes|yields?)\s+(\d+)\s*(?:servings?|portions?|people)?\s*\W*$", re.I),
@@ -385,15 +487,18 @@ SERVES = [
 # A line of servings and times ("Serves 6", "Prep time: about 1 hour").
 META = re.compile(
     r"^\W*(?:serves|servings|makes|yields?|prep|preparation|cook|cooking|bake|baking|"
-    r"total|ready in|active|time)\b",
+    r"total|ready in|active|time|sufficient|sirve)\b",
     re.I,
 )
+# A panel's servings on a line of their own ("8 servings", beside "Yield:").
+SERVINGS_ONLY = re.compile(r"^\W*(\d+(?:\.\d+)?)\s+(?:servings?|portions?|porciones)\W*$", re.I)
 YIELD = re.compile(r"^\W*(?:serves|servings|makes|yields?)\b", re.I)
 INGREDIENTS_HEAD = re.compile(r"^(?:ingredients?|you(?:'|’)ll need|you will need)\s*:?$", re.I)
 STEPS_HEAD = re.compile(
     r"^(?:method|directions?|instructions?|preparation|to make|steps?)\s*:?$", re.I
 )
-STEP_NUMBER = re.compile(r"^\s*(?:step\s*)?\d+[.)]\s+", re.I)
+# "3. Add the lentils", "Step 2)", and lettered steps: "(a) Skin the almonds".
+STEP_NUMBER = re.compile(r"^\s*(?:(?:step\s*)?\d+[.)]|\([a-h]\))\s+", re.I)
 SECTION = re.compile(r"^(?:for the|for)\b.{1,40}$", re.I)
 # A heading among the steps that's part of them ("For the sauce", "To finish").
 SUBSTEP = re.compile(r"^(?:for|to)\b", re.I)
@@ -427,6 +532,34 @@ def _only_preparation(text: str) -> bool:
     while n < len(words) and PREP_WORD.match(words[n]):
         n += 1
     return n > 0 and bool(PREP_TAIL.match(" ".join(words[n:])))
+
+
+# A nutrition panel's labels ("Calories", "Total Fat", "Serving size"): the
+# panel isn't part of the recipe, and its numbers aren't ingredients.
+NUTRITION_LABEL = re.compile(
+    r"\b(?:calories|(?:total |saturated |trans )?fat|cholesterol|sodium|(?:total |dietary )?fiber|"
+    r"protein|(?:total )?carbohydrates?|(?:added |total )?sugars?|potassium|calcium|iron|"
+    r"vitamin [a-z]|serving size|amount per serving|nutrition(?: facts| information)?|"
+    r"(?:% )?daily value|per serving|kcal|cal)\b",
+    re.I,
+)
+# A number on its own, or with a nutrient's unit ("200", "4 g", "34 mg", "8%").
+NUMBER_ONLY = re.compile(r"^\W*\d[\d,.]*\s*(?:g|mg|mcg|µg|kcal|cal|%)?\W*$", re.I)
+
+
+def _nutrition(text: str) -> bool:
+    """A line of a nutrition panel: labels and amounts, nothing else ("Total
+    Fat 3 g", "Calories", "1,315 mg"); not "8 servings" or "1 egg"."""
+    if NUMBER_ONLY.match(text) or re.match(
+        r"^\W*(?:serving size|amount per serving|nutrition (?:facts|information))\b", text, re.I
+    ):
+        return True
+    rest = NUTRITION_LABEL.sub(" ", text)
+    if rest == text:
+        return False
+    rest = re.sub(r"\b\d[\d,.]*\s*(?:g|mg|mcg|µg|%)?(?!\w)", " ", rest)
+    # Any other word, even a unit ("1 c sugar"), makes it an ingredient.
+    return not re.search(r"[A-Za-z]", rest)
 
 
 # A line ending mid-phrase: the next line carries on.
@@ -507,9 +640,17 @@ def _furniture_line(ln: Line, b: Block, page: list[Line]) -> bool:
     not the photo's edge, which may show the table below the book. A tightly
     framed last ingredient has no gap above it, so it isn't a footer."""
     text = ln.text
-    if not re.search(r"[A-Za-z0-9]", text) or re.fullmatch(r"\W*\d{1,4}\W*", text):
-        return True
-    if len(text.split()) > 6 or not re.search(r"\b\d{1,4}\b", text) or text.endswith("."):
+    if len(re.sub(r"\W", "", text)) < 2 or re.fullmatch(r"\W*\d{1,4}\W*", text):
+        return True  # a page number, a rule, or a mark misread as a letter
+    if len(text.split()) > 6 or text.endswith("."):
+        return False
+    # The book's name or chapter in Title Case, with no number on the line
+    # ("Heart Healthy Home Cooking"): a footer at the bottom, or a running head
+    # beside the page number. Not "Salt to taste" or "Animal crackers".
+    row = [o for o in page if o is not ln and o.top < ln.bottom and ln.top < o.bottom]
+    folio = any(re.fullmatch(r"\W*\d{1,4}\W*", o.text) for o in row)
+    named = _title_cased(text)
+    if not re.search(r"\b\d{1,4}\b", text) and not named and not (folio and text.isupper()):
         return False
     # "1 cup olive oil", "2 eggs": an amount then a lower-case word is an
     # ingredient, however far below the rest it sits. A folio's words are
@@ -522,11 +663,61 @@ def _furniture_line(ln: Line, b: Block, page: list[Line]) -> bool:
     if len(others) < 2:
         return False  # a footer sits below a body of text, not beside a title
     if not any(o.bottom <= ln.top for o in others):
-        # Nothing above it, and set apart from the text below.
-        return min(o.top for o in others) - ln.bottom >= gap
+        # Nothing above it, and set apart from the text below. A running head
+        # without a number on it has one beside it, or it could be the title.
+        if named and not re.search(r"\b\d{1,4}\b", text) and not folio:
+            return False
+        # Beside a page number, a running head needs less of a gap.
+        return min(o.top for o in others) - ln.bottom >= (
+            0.8 * max(ln.height, 1.0) if folio else gap
+        )
     if not any(o.top >= ln.bottom for o in others):
         return ln.top - max(o.bottom for o in others) >= gap
     return False
+
+
+def _title_cased(text: str) -> bool:
+    """Words of a name in Title Case: two or more, each long word capitalized
+    ("Heart Healthy Home Cooking", "Side Dishes")."""
+    words = re.findall(r"[A-Za-z][\w'’-]*", text)
+    long = [w for w in words if len(w) >= 4]
+    return len(words) >= 2 and bool(long) and all(w[0].isupper() for w in long)
+
+
+def _panel(lines: list[Line]) -> set[int]:
+    """The lines (ids) of a nutrition panel on a page: its labels, and what
+    sits beside them on their rows ("8 servings", "½ breast or 2", "0 g"),
+    and the lines wrapped under those."""
+    labels = [ln for ln in lines if _nutrition(ln.text) and re.search(r"[A-Za-z]{2}", ln.text)]
+    if len(labels) < 3:
+        return set()
+    out = {id(ln) for ln in labels}
+    for label in labels:
+        size = max(label.height, 1.0)
+        for ln in lines:
+            beside = ln.top < label.bottom and label.top < ln.bottom
+            if beside and 0 <= ln.left - label.right < 8 * size:
+                out.add(id(ln))
+    # A value wrapped onto a second line ("small drumsticks"), straight below.
+    for ln in lines:
+        if id(ln) in out:
+            continue
+        for v in lines:
+            if (
+                id(v) in out
+                and v not in labels
+                and abs(ln.left - v.left) < 0.5 * max(v.height, 1.0)
+                and 0 <= ln.top - v.bottom < 0.8 * max(v.height, 1.0)
+                and not any(
+                    o.top < ln.bottom and ln.top < o.bottom for o in labels
+                )  # its row has no label of its own
+            ):
+                out.add(id(ln))
+                break
+    # A panel gives amounts; nutrient words alone ("sugar", "fat") are not one.
+    if not any(re.search(r"\d", ln.text) for ln in lines if id(ln) in out):
+        return set()
+    return out
 
 
 def _continues(
@@ -541,6 +732,10 @@ def _continues(
     every item) when it doesn't start with an amount itself."""
     text = ln.text
     size = max(ln.height, 1.0)
+    if ln.bullet:
+        return False
+    if SEASONING.match(text) or re.match(r"^(?:salt|pepper)\b.{0,25}\bto taste\b", text, re.I):
+        return False  # "Salt to taste", "Cooking spray": an item of its own
     if ln.left - margin > 0.8 * size:
         return True
     # Lower case carries on, unless this list starts its items in lower case
@@ -556,11 +751,14 @@ def _continues(
 def _join(lines: list[Line], keep_hyphens: bool = False) -> str:
     """Lines as one text. A word broken with a hyphen at a line's end is
     mended in prose ("rap-idly"); in an ingredient the hyphen is more likely
-    the word's own ("store-bought", "flat-leaf"), so it stays."""
+    the word's own ("store-bought", "flat-leaf"), so it stays. Before a
+    capital it is always the word's own ("Whole-" "Wheat Spaghetti")."""
     text = ""
     for ln in lines:
         if text.endswith("-") and ln.text[:1].islower():
             text = (text if keep_hyphens else text[:-1]) + ln.text
+        elif re.search(r"\w-$", text) and ln.text[:1].isupper():
+            text += ln.text
         else:
             text = f"{text} {ln.text}".strip()
     return text
@@ -613,6 +811,10 @@ def _meta(text: str, draft: Draft) -> bool:
     about 1 hour"; True when the line is only that. A step can start with a
     time ("Bake 25 to 30 minutes, until set."): "Cook" and "Bake" count only
     as "Cook time" or "Bake:", and a line in lower case is part of a step."""
+    if m := SERVINGS_ONLY.match(text):
+        if draft.servings is None:
+            draft.servings = float(m.group(1))
+        return True
     if text[:1].islower() or (
         re.match(r"^\W*(?:cook|cooking|bake|baking)\b", text, re.I)
         and not re.match(r"^\W*(?:cook|cooking|bake|baking)\b\s*(?:time\b|:)", text, re.I)
@@ -637,105 +839,489 @@ def _meta(text: str, draft: Draft) -> bool:
     return True
 
 
-def _run(lines: list[Line], i: int) -> list[Line]:
-    """The lines next to lines[i], in reading order within its block, set
-    about as large as it and close below one another: a title wrapped over
-    several lines ("Brussels Sprouts / with Pickled / Carrots, …")."""
-    size = lines[i].height
-    lo = i
-    while (
-        lo > 0
-        and lines[lo - 1].height >= 0.65 * size
-        and lines[lo].top - lines[lo - 1].bottom < size
-    ):
-        lo -= 1
-    hi = i
-    while (
-        hi + 1 < len(lines)
-        and lines[hi + 1].height >= 0.65 * size
-        and lines[hi + 1].top - lines[hi].bottom < size
-    ):
-        hi += 1
-    return lines[lo : hi + 1]
+def _run(every: list[Line], ln: Line) -> list[Line]:
+    """The lines of a title that starts or includes `ln`: set about as large
+    (0.8 times or more) and next to it on the page, whatever blocks
+    Vision put them in: beside it on its row, or wrapped close below
+    ("Brussels Sprouts / with Pickled / Carrots, …"), in short lines. A
+    smaller subtitle under it ("HUNG YUEN GUY DING") isn't part of it, and a
+    line Vision read twice over the others is left out. In reading order:
+    rows top to bottom."""
+    size = max(ln.height, 1.0)
+    run = [ln]
+    grown = True
+    while grown and len(run) <= 6:
+        grown = False
+        for o in every:
+            if o in run or o.height < 0.8 * size:
+                continue
+            # A title's next line: words, not an amount or a step.
+            if (
+                _ingredientish(o.text)
+                or STEP_NUMBER.match(o.text)
+                or len(o.text.split()) > 8
+                or _nutrition(o.text)
+                # An ornament Vision read as a letter or two ("#T").
+                or sum(ch.isalnum() for ch in o.text) < 3
+            ):
+                continue
+            for r in run:
+                # Rows by their middles: a tilted photo's boxes overlap.
+                drop = _middle(o) - _middle(r)
+                same_row = abs(drop) < 0.5 * size
+                overlap = min(o.right, r.right) - max(o.left, r.left)
+                if same_row and overlap > 0:
+                    break  # read twice: skip it
+                beside = same_row and -size < max(o.left - r.right, r.left - o.right) < 3 * size
+                # Wrapped below it (a title doesn't start above its first line).
+                stacked = overlap > 0 and 0.6 * size < drop < 2.3 * size
+                if beside or stacked:
+                    if not any(
+                        abs(_middle(q) - _middle(o)) < 0.5 * size
+                        and q.left < o.right
+                        and o.left < q.right
+                        for q in run
+                    ):
+                        run.append(o)
+                        grown = True
+                    break
+    rows: list[list[Line]] = []
+    for r in sorted(run, key=_middle):
+        if rows and abs(_middle(r) - _middle(rows[-1][0])) < 0.5 * size:
+            rows[-1].append(r)
+        else:
+            rows.append([r])
+    return [r for row in rows for r in sorted(row, key=lambda r: r.left)]
 
 
-def _title(blocks: list[Block]) -> tuple[str, Line | None, list[Line]]:
-    """The recipe's name: the run of large lines on the first page that
-    stands out most in size from the other text near it (a photo taken at an
-    angle makes the near edge bigger, so size alone misleads), short, and not
-    an amount, a time or a heading like "Ingredients". All its lines come
-    with it, however Vision grouped them; a label before a colon ("Chunky:
-    Tuscan Bean Soup") is left off."""
+def _middle(ln: Line) -> float:
+    """How far down the page a line's middle is."""
+    return (ln.top + ln.bottom) / 2
+
+
+@dataclass
+class _Candidate:
+    """A line that could be a recipe's name, with the lines it runs over, how
+    much it stands out from the text near it, and whether a list of
+    ingredients follows it (as a recipe's name has)."""
+
+    line: Line
+    run: list[Line]
+    score: float
+    # The paragraph where its list of ingredients is, or -1.
+    list_at: int
+
+    @property
+    def listed(self) -> bool:
+        """Whether a list of ingredients follows it."""
+        return self.list_at >= 0
+
+
+def _could_be_title(text: str) -> bool:
+    """A line that could name a recipe: short, starting with a capital or a
+    number, and not an amount, a step, a sentence, a time, a heading like
+    "Ingredients", or a nutrition panel's label."""
+    # "1378.—RABBIT, WHITE STEW OF.": a recipe's number in the book, not a step.
+    numbered = re.match(r"^\s*\d{3,4}\s*[.)]", text) or (
+        STEP_NUMBER.match(text) and STEP_NUMBER.sub("", text).isupper()
+    )
+    # "1-2-3 Peach Cobbler", "Three Bean Salad": a name after a number, in
+    # Title Case, with no unit; not "2 Eggs" or "1 Cup Buttermilk".
+    after = QUANTITY.sub("", text, count=1).strip()
+    named = re.match(r"^\d+(?:-\d+)+\s", text) is not None or (
+        len(after.split()) >= 2 and _title_cased(after) and not UNIT_FIRST.match(after)
+    )
+    return not (
+        (_ingredientish(text) and not named)
+        or (STEP_NUMBER.match(text) and not numbered)
+        or not re.match(r"[A-Z0-9]", text)
+        or META.match(text)
+        or INGREDIENTS_HEAD.match(text)
+        or STEPS_HEAD.match(text)
+        or _run_in(text)
+        or _nutrition(text)
+        or not re.search(r"[A-Za-z]{2}", text)
+        or len(text.split()) > 12
+        or (text.endswith((".", "?", "!")) and len(text.split()) > 5)
+        # An amount inside ("Turnip } ½ cup each"): a line of a list.
+        or re.search(r"[½⅓⅔¼¾⅛]|\d\s*(?:cups?|tablespoons?|teaspoons?|lbs?|oz)\b", text, re.I)
+    )
+
+
+def _list_follows(paragraphs: list[list[Line]], at: int, size: float, below: float) -> int:
+    """Where a list of ingredients follows paragraphs[at] in reading order
+    (its paragraph's index, or -1): after a short introduction (two
+    paragraphs at most) and smaller lines such as a subtitle, but before any
+    other line set as large (another title, or the next recipe's). Lines
+    beside the title, above `below` (a byline), don't count."""
+    prose = 0
+    for k in range(at + 1, min(at + 6, len(paragraphs))):
+        para = paragraphs[k]
+        if all(_middle(ln) < below for ln in para):
+            continue
+        text = _join(para)
+        if INGREDIENTS_HEAD.match(text) or _run_in(text):
+            return k
+        # Another title: as large, and could be one (in an old book the
+        # text is set as large as the titles).
+        big = any(
+            ln.height >= 0.9 * size and len(ln.text.split()) <= 8 and _could_be_title(ln.text)
+            for ln in para
+        )
+        if (
+            len(para) == 1
+            and _ingredientish(text)
+            and not big
+            and re.match(r"^\W*[\d½⅓⅔¼¾⅛]", text)
+        ):
+            return k  # a list Vision split into a paragraph per item
+        if len(para) >= 2 and _is_list(_items(para)):
+            return k
+        if len(para) == 1 and not big and len(text.split()) <= 6:
+            continue  # a subtitle, a section's name
+        if not re.search(r"[A-Za-z]{2}", text):
+            continue  # a title in another script
+        if big:
+            return -1
+        prose += 1
+        if prose > 2:
+            return -1
+    return -1
+
+
+def _candidates(blocks: list[Block]) -> list[_Candidate]:
+    """Every line on a page that could be a recipe's name, in reading order.
+    It's scored by its size against the text near it (a photo taken at an
+    angle makes the near edge bigger, so size alone misleads). Page furniture
+    ("SOUPS 117") isn't one."""
     every = [ln for b in blocks for p in b.paragraphs for ln in p]
     page_height = max((b.page_height for b in blocks), default=0.0) or max(
         (ln.bottom for ln in every), default=1.0
     )
-    best: tuple[float, Line, list[Line]] | None = None
+    paragraphs = [p for b in blocks for p in b.paragraphs]
+    owner = {id(ln): i for i, p in enumerate(paragraphs) for ln in p}
+    out: list[_Candidate] = []
+    seen: set[int] = set()
+    taken: list[Line] = []  # lines in the candidates so far
     for b in blocks:
-        lines = [ln for p in b.paragraphs for ln in p]
-        for i, ln in enumerate(lines):
-            text = ln.text
-            if (
-                _ingredientish(text)
-                or not re.match(r"[A-Z0-9]", text)
-                or META.match(text)
-                or INGREDIENTS_HEAD.match(text)
-                or STEPS_HEAD.match(text)
-                or not re.search(r"[A-Za-z]{2}", text)
-            ):
-                continue
-            run = _run(lines, i)
-            if len(run) > 6 or sum(len(r.text.split()) for r in run) > 20:
-                continue
-            near = sorted(
-                o.height for o in every if o not in run and abs(o.top - ln.top) < 0.15 * page_height
-            )
-            around = near[len(near) // 2] if near else ln.height
-            score = ln.height / max(around, 1.0)
-            if best is None or score > best[0]:
-                best = (score, ln, run)
-    if best is None:
-        return "", None, []
-    _, line, run = best
+        for para in b.paragraphs:
+            for i, ln in enumerate(para):
+                # A title starts its paragraph, or stands apart from the line
+                # above it: not a line in a list ("Few grains cayenne").
+                apart = i == 0 or ln.top - para[i - 1].bottom > 0.8 * max(ln.height, 1.0)
+                # Words Vision read twice, over a title's own ("STEW OF.").
+                twice = any(
+                    abs(_middle(t) - _middle(ln)) < 0.5 * max(t.height, 1.0)
+                    and t.left < ln.right
+                    and ln.left < t.right
+                    for t in taken
+                )
+                if (
+                    id(ln) in seen
+                    or twice
+                    or not apart
+                    or not _could_be_title(ln.text)
+                    or _furniture_line(ln, b, every)
+                ):
+                    continue
+                cand = _candidate(ln, every, paragraphs, owner, page_height)
+                if cand:
+                    seen.update(id(r) for r in cand.run)
+                    taken.extend(cand.run)
+                    out.append(cand)
+    return out
+
+
+def _candidate(
+    ln: Line,
+    every: list[Line],
+    paragraphs: list[list[Line]],
+    owner: dict[int, int],
+    page_height: float,
+) -> _Candidate | None:
+    """A title candidate starting at `ln`, unless its run is too long."""
+    run = _run(every, ln)
+    joined = _join(run)
+    if len(run) > 6 or len(joined.split()) > 20:
+        return None
+    # Sentences, outside brackets ("(Fr. Ragoût de Lapin.)" is a name): an
+    # introduction, not a title.
+    bare = re.sub(r"\([^)]*\)?", "", joined)
+    if re.search(r"[.!?]\s+[A-Z]", bare) and len(bare.split()) > 6:
+        return None
+    near = sorted(
+        o.height for o in every if o not in run and abs(o.top - ln.top) < 0.15 * page_height
+    )
+    around = near[len(near) // 2] if near else ln.height
+    last = max(owner[id(r)] for r in run)
+    score = max(r.height for r in run) / max(around, 1.0)
+    # A title has its row to itself: text beside it ("Turnip cubes" in a
+    # list's second column) is a sign it's part of something else.
+    first = run[0]
+    if any(
+        o not in run
+        and o.top < first.bottom
+        and first.top < o.bottom
+        # A list's line or prose; not a page number or a byline ("B. Tate").
+        and (QUANTITY.match(o.text) or len(o.text.split()) > 4)
+        # Not words Vision read twice, over the title's own.
+        and not any(o.left < r.right and r.left < o.right for r in run)
+        for o in every
+    ):
+        score *= 0.6
+    # Set in capitals, or the first text on the page: a typed card's title
+    # is no larger than its text ("POUND CAKE").
+    words = re.findall(r"[A-Za-z]{2,}", _join(run))
+    if words and all(w.isupper() for w in words):
+        score *= 1.15
+    if not any(_middle(o) < first.top for o in every if o not in run):
+        score *= 1.1
+    # The first line of a paragraph of prose, not a title: the paragraph
+    # carries on in lines as large.
+    para = paragraphs[owner[id(ln)]]
+    if any(o not in run and o.height >= 0.8 * ln.height for o in para):
+        return None
+    return _Candidate(
+        line=run[0],
+        run=run,
+        score=score,
+        list_at=_list_follows(paragraphs, last, ln.height, max(r.bottom for r in run)),
+    )
+
+
+def _title_text(run: list[Line]) -> str:
+    """A title's lines as its text: without a number in front ("1378.—"), a
+    label before a colon ("Chunky: Tuscan Bean Soup"), or capitals throughout
+    ("ALMOND CHICKEN" is "Almond Chicken")."""
     text = _join(run).rstrip(":")
+    text = re.sub(r"^\d{1,4}\s*(?:[.)]\s*[-–—]*|[–—]+)\s*(?=\D)", "", text)
+    # Its name in French after it: "(Fr.—Lapin en Blanquette.)".
+    text = re.sub(r"\s*\((?:Fr|Ger|Ital?|Sp)\b.*$", "", text).rstrip(" .")
     if (m := re.match(r"^[\w'’-]+(?: [\w'’-]+)?: (.+)$", text)) and len(m.group(1).split()) >= 2:
         text = m.group(1)
-    return text, run[0], run
+    if text.isupper():
+        small = {
+            "a",
+            "an",
+            "and",
+            "as",
+            "at",
+            "de",
+            "for",
+            "in",
+            "of",
+            "on",
+            "or",
+            "the",
+            "to",
+            "with",
+        }
+        words = text.lower().split(" ")
+        text = " ".join(
+            w if i and w in small else w[:1].upper() + w[1:] for i, w in enumerate(words)
+        )
+    return text
+
+
+def _named(cands: list[_Candidate]) -> list[_Candidate]:
+    """Candidates without those that only head another title: of the lines
+    a list follows, the last before it that stands out about as much as any
+    ("Pedernales River Chili", not the "LBJ Ranch" logo above it; "Almond
+    Chicken", not the smaller "Hung Yuen Guy Ding" under it). On one row,
+    the first ("POUND CAKE", not the byline "B. Tate" beside it)."""
+    out = [c for c in cands if not c.listed]
+    for at in {c.list_at for c in cands if c.listed}:
+        group = [c for c in cands if c.list_at == at]
+        best = max(c.score for c in group)
+        strong = [c for c in group if c.score >= 0.7 * best]
+        low = max(_middle(c.line) for c in strong)
+        row = [c for c in strong if abs(_middle(c.line) - low) < 0.5 * max(c.line.height, 1.0)]
+        out.append(min(row, key=lambda c: c.line.left))
+    order = {id(c): i for i, c in enumerate(cands)}
+    return sorted(out, key=lambda c: order[id(c)])
+
+
+def _title(pages: list[list[Block]]) -> tuple[str, Line | None, list[Line], set[int]]:
+    """The recipe's name, from the first page: of the lines a list of
+    ingredients follows, the first that stands out about as much as the one
+    that stands out most (a page of several recipes gives the first whole
+    one; text above it is the recipe before). With no list found, the line
+    that stands out most. Also the lines (ids) naming the other recipes on
+    the pages, where this one ends."""
+    found = [_named(_candidates(page)) for page in pages]
+    first = found[0] if found else []
+    listed = [c for c in first if c.listed]
+    if listed:
+        best = max(c.score for c in listed)
+        pick = next(c for c in listed if c.score >= 0.8 * best)
+    elif first:
+        pick = max(first, key=lambda c: c.score)
+    else:
+        return "", None, [], set()
+    others = {
+        id(ln)
+        for cands in found
+        for c in cands
+        if c is not pick and c.listed and c.score >= 0.8 * pick.score
+        for ln in c.run
+    }
+    return _title_text(pick.run), pick.line, pick.run, others
+
+
+# "Ingredients.—1 rabbit, …", "Ingredients: 2 cups flour, …": a list set as a
+# paragraph. "Method.—Cut up the rabbit…" starts the steps; "Time.—From 1 to
+# 2 hours." and the like are notes.
+# The dash after the label may be lost ("Ingredients. 1 young rabbit").
+_LABEL_END = r"\s*(?:[.:,]\s*[-–—]*|[-–—]+)\s*(?=\S)"
+RUN_IN = re.compile(r"^\W*ingredients?" + _LABEL_END, re.I)
+STEPS_RUN_IN = re.compile(
+    r"^\W*(?:method|mode|directions?|instructions?|preparation)" + _LABEL_END, re.I
+)
+NOTE_RUN_IN = re.compile(r"^\W*(?:time|average cost|seasonable|note)" + _LABEL_END, re.I)
+# What an item can be without an amount, in a run-in list ("…, salt and pepper").
+SEASONING = re.compile(
+    r"^(?:salt|pepper|salt and pepper|pepper and salt|seasoning|(?:nonstick )?cooking spray)"
+    r"(?: to taste| as needed)?\.?$",
+    re.I,
+)
+# A web page's buttons and labels around a recipe card, in a screenshot:
+# "Print", "Pin", "4.8 from 212 votes", "Jump to Recipe", "1x 2x 3x".
+WEB_CHROME = re.compile(
+    r"^\W*(?:print(?: recipe)?|pin(?: recipe)?|save|share|rate(?: this recipe)?|jump to recipe|"
+    r"advertisement|cook mode|(?:1x\s*)?2x\s*3x.*|us\s*[-·|]?\s*metric|"
+    r"\d(?:\.\d)?\s*(?:from|stars?)\s*\d+\s*(?:votes?|ratings?|reviews?)|\(?\d+ reviews?\)?|"
+    r"(?:course|cuisine|keyword|author|equipment)\b.{0,40})\W*$",
+    re.I,
+)
+# A time or servings label without its value ("Prep Time" over "20 mins").
+META_LABEL = re.compile(
+    r"^\W*(?:prep(?:aration)?|cook(?:ing)?|bake|total|active|inactive)\s+time\W*$"
+    r"|^\W*(?:servings|serves|yield|makes)\W*$",
+    re.I,
+)
+VALUE = re.compile(r"^\W*\d+(?:\.\d+)?\s*(?:(?:hours?|hrs?|h|minutes?|mins?|m)\b.*)?$", re.I)
+
+
+def _pair_labels(lines: list[Line]) -> None:
+    """Join a time or servings label to its value set below or beside it
+    ("Prep Time" / "20 mins" is "Prep Time 20 mins"); the value line is
+    emptied, to be left out."""
+    for label in lines:
+        if not META_LABEL.match(label.text):
+            continue
+        size = max(label.height, 1.0)
+        for v in lines:
+            below = (
+                v.left < label.right
+                and label.left < v.right
+                and 0 <= v.top - label.bottom < 1.5 * size
+            )
+            beside = (
+                abs(_middle(v) - _middle(label)) < 0.5 * size
+                and 0 <= v.left - label.right < 4 * size
+            )
+            if v is not label and (below or beside) and VALUE.match(v.text):
+                label.text = f"{label.text.rstrip(':')} {v.text}"
+                v.text = ""
+                break
+
+
+def _run_in(text: str) -> int:
+    """Where a run-in list of ingredients starts after its label, or 0."""
+    m = RUN_IN.match(text)
+    return m.end() if m else 0
+
+
+def _split_run_in(text: str) -> list[str]:
+    """A run-in list split into items, at commas and semicolons before an
+    amount ("1 young rabbit, ¾ of a pint of white stock") or a seasoning;
+    other commas are inside an item ("carrot, onion and turnip"). A section
+    in it ("For the garnish: 2 …") is a heading of its own. An old-style
+    numeral one that Vision read as a letter ("I oz. of butter") is a 1."""
+    text = re.sub(r"\.\s*$", "", text.strip())
+    parts = re.split(r"(?:[.;]\s+|:\s*)(?=for (?:the )?[^,:]{1,30}:)", text, flags=re.I)
+    items: list[str] = []
+    for part in parts:
+        head = re.match(r"^(for (?:the )?[^,:]{1,30}):\s*", part, re.I)
+        if head:
+            items.append(head.group(1) + ":")
+            part = part[head.end() :]
+        chunks = [c.strip() for c in re.split(r"[,;]\s+", part) if c.strip()]
+        start = len(items)
+        for chunk in chunks:
+            chunk = re.sub(r"^[Il](?=\s+(?:[a-z]|oz|lb|pint|qt))", "1", chunk)
+            chunk = re.sub(r"^(?:and|or)\s+", "", chunk) if not items[start:] else chunk
+            if items[start:] and not (QUANTITY.match(chunk) or SEASONING.match(chunk)):
+                items[-1] += ", " + chunk
+            else:
+                items.append(chunk)
+    return [re.sub(r"\.$", "", i).strip() for i in items if i.strip()]
 
 
 def recipe_from_pages(pages: list[list[Block]]) -> Draft:
     """Sort a recipe's pages into a draft for the form. On the first page the
-    recipe starts at its title (text above it is the recipe before). Prose
-    before the ingredients is the introduction; prose after them is the
-    steps, until a heading such as "Serving ideas" starts the notes."""
+    recipe starts at its title (text above it is the recipe before), and it
+    ends where the next recipe's title is, once its steps have started.
+    Prose before the ingredients is the introduction; prose after them is
+    the steps, until a heading such as "Serving ideas" starts the notes. A
+    nutrition panel is left out, but for its servings."""
     draft = Draft()
     ordered: list[list[Block]] = []
     for page in pages:
         ordered.append(reading_order(_clean(page)))
     if not any(ordered):
         return draft
-    draft.title, title_line, title_lines = _title(ordered[0])
+    draft.title, title_line, title_lines, other_titles = _title(ordered)
     if title_line:
         ordered[0] = [b for b in ordered[0] if b.bottom >= title_line.top]
+        # In the title's own block, what's above the title is the recipe before.
+        for b in ordered[0]:
+            if any(title_line in p for p in b.paragraphs):
+                b.paragraphs = [
+                    [ln for ln in p if ln.bottom > title_line.top or ln in title_lines]
+                    for p in b.paragraphs
+                ]
+                b.paragraphs = [p for p in b.paragraphs if p]
 
     mode = "start"  # then "ingredients", "steps", and "notes"
     section: str | None = None  # a heading waiting for its list
     last_item: list[Line] | None = None  # the lines of the last ingredient
     step_lines: list[Line] = []  # the last line of each step so far
+    done = False  # reached the next recipe
+    headed = False  # passed an "Ingredients" heading
     for blocks in ordered:
+        if done:
+            break
         last_item = None  # an item doesn't carry on onto the next page
         page_lines = [ln for b in blocks for p in b.paragraphs for ln in p]
+        panel = _panel(page_lines)
+        _pair_labels(page_lines)
         # Whether this book starts ingredient lines in lower case: its style,
         # so judged across the page's lists (prose has lower-case lines too).
         lower_items = any(
             _lower_items(p) for b in blocks for p in b.paragraphs if _mostly_amounts(p)
         )
         for b in blocks:
+            if done:
+                break
             for para in b.paragraphs:
+                if done:
+                    break
                 lines = []
                 for ln in para:
+                    if id(ln) in other_titles and (draft.instructions or mode == "notes"):
+                        done = True  # the next recipe starts here
+                        break
                     if ln in title_lines:
                         continue
+                    # Off a panel, only a label with its amount ("Fat 3 g"):
+                    # a bare "sugar" is more likely a wrapped ingredient.
+                    if id(ln) in panel or (_nutrition(ln.text) and re.search(r"\d", ln.text)):
+                        # A nutrition panel; its servings line counts first.
+                        _meta(ln.text, draft)
+                        continue
+                    if not ln.text or WEB_CHROME.match(ln.text):
+                        continue  # a value joined to its label, or a page's button
                     # Furniture first: a footer's numbers aren't the recipe's.
                     if _furniture_line(ln, b, page_lines):
                         if re.search(r"[A-Za-z]{2}", ln.text):
@@ -746,11 +1332,46 @@ def recipe_from_pages(pages: list[list[Block]]) -> Draft:
                 if not lines:
                     continue
                 text = _join(lines)
+                if run_in := _run_in(text):
+                    # "Ingredients.—1 rabbit, 4 ozs. of bacon, …": a list in a
+                    # paragraph, as old English books set them.
+                    mode, last_item, section = "ingredients", None, None
+                    for item in _split_run_in(text[run_in:]):
+                        _add_ingredient(draft, item, min(ln.confidence for ln in lines))
+                    continue
+                if m := STEPS_RUN_IN.match(text):
+                    # "Method.—Cut up the rabbit…"
+                    mode, last_item = "steps", None
+                    text = text[m.end() :]
+                    lines = [Line(text, confidence=min(ln.confidence for ln in lines))]
+                elif NOTE_RUN_IN.match(text):
+                    # "Time.—From 1 to 2 hours. Average Cost, … Sufficient for
+                    # 3 or 4 persons.": notes, with the servings taken.
+                    for part in re.split(r"(?<=\.)\s+", text):
+                        if m := re.search(r"\bsufficient for (\d+)", part, re.I):
+                            draft.servings = draft.servings or float(m.group(1))
+                    draft.skipped.append(text)
+                    continue
                 if INGREDIENTS_HEAD.match(text):
+                    if not headed and not draft.instructions:
+                        # What looked like a list before "Ingredients" wasn't
+                        # one (a card's header: "Course Main").
+                        draft.skipped += draft.ingredients
+                        draft.ingredients, draft.unsure = [], []
+                    headed = True
                     mode, last_item = "ingredients", None
                     continue
                 if STEPS_HEAD.match(text):
                     mode, last_item = "steps", None
+                    continue
+                if (
+                    len(lines) == 1
+                    and mode == "start"
+                    and title_line
+                    and not _ingredientish(text)
+                    and _subtitle(lines[0], title_lines)
+                ):
+                    draft.skipped.append(text)  # "HUNG YUEN GUY DING", "A favorite recipe of"
                     continue
                 if len(lines) == 1 and _is_heading(text) and not _ingredientish(text):
                     last_item = None
@@ -766,14 +1387,21 @@ def recipe_from_pages(pages: list[list[Block]]) -> Draft:
 
                 if (
                     last_item
-                    and _right_below(last_item[-1], lines[0])
-                    and _continues(
-                        last_item[-1],
-                        lines[0],
-                        min(ln.left for ln in last_item),
-                        lower_items=lower_items,
+                    and (
+                        (
+                            _right_below(last_item[-1], lines[0])
+                            and _continues(
+                                last_item[-1],
+                                lines[0],
+                                min(ln.left for ln in last_item),
+                                lower_items=lower_items,
+                            )
+                        )
+                        or (len(lines) == 1 and _beside(last_item[-1], lines[0]))
                     )
                     and not QUANTITY.match(lines[0].text)
+                    and not STEP_NUMBER.match(lines[0].text)
+                    and _ingredient_like(_join(last_item + lines))
                 ):
                     # The last ingredient carries on here: Vision put its
                     # wrapped lines in a paragraph of their own.
@@ -824,6 +1452,36 @@ def recipe_from_pages(pages: list[list[Block]]) -> Draft:
     return draft
 
 
+def _subtitle(ln: Line, title: list[Line]) -> bool:
+    """A smaller line centred under the title, close below it: a subtitle
+    or another name for the dish, not a section's heading (which lines up
+    with its list)."""
+    left, right = min(t.left for t in title), max(t.right for t in title)
+    size = max(t.height for t in title)
+    centre, own = (left + right) / 2, (ln.left + ln.right) / 2
+    return (
+        ln.height < 0.9 * size
+        and 0 <= ln.top - max(t.bottom for t in title) < 4 * size
+        and abs(own - centre) < 0.05 * max(right - left, 1.0) + size
+        # Not lined up with the title's left edge, as a heading under a
+        # left-set title would be.
+        and abs(ln.left - left) > 0.5 * size
+    )
+
+
+def _beside(prev: Line, ln: Line) -> bool:
+    """Whether a line carries on another from just to its right, on the same
+    row: a handwritten card's "3 eggs" ... "separated", which Vision reads
+    as two blocks. Only a lower-case word or a dash; a line in a second
+    column of the list starts an item of its own."""
+    size = max(prev.height, ln.height, 1.0)
+    return (
+        abs(_middle(prev) - _middle(ln)) < 0.5 * size
+        and 0 <= ln.left - prev.right < 4 * size
+        and bool(re.match(r"^(?:[-–—]\s*)?[a-z]", ln.text))
+    )
+
+
 def _right_below(prev: Line, ln: Line) -> bool:
     """Whether a line sits in the same column as another and straight under
     it: where an item's wrapped line can be (not in the next column)."""
@@ -845,10 +1503,15 @@ def _set_apart(first: Line, step_lines: list[Line]) -> bool:
 def _is_list(items: list[tuple[str, list[Line]]]) -> bool:
     """A paragraph whose items read as ingredients: most of them do, and
     none without an amount reads as an action ("Stir until smooth")."""
-    texts = [t for t, _ in items if not _is_heading(t)]
-    if not texts:
+    kept = [(t, lines) for t, lines in items if not _is_heading(t)]
+    if not kept:
         return False
-    like = sum(_ingredient_like(t) for t in texts)
+    texts = [t for t, _ in kept]
+    # A bulleted item that isn't a sentence reads as an ingredient too.
+    like = sum(
+        _ingredient_like(t) or (lines[0].bullet and len(t.split()) <= 25 and not t.endswith("."))
+        for t, lines in kept
+    )
     if any(STEP_VERB.match(t) and not QUANTITY.match(t) for t in texts):
         return False
     return like * 2 > len(texts)
@@ -865,5 +1528,5 @@ def _add_ingredient(draft: Draft, text: str, confidence: float, unsure: bool = F
         draft.ingredients.append(f"{name.capitalize() if name.isupper() else name}:")
         return
     draft.ingredients.append(text)
-    if unsure or confidence < UNSURE_BELOW:
+    if unsure or confidence < UNSURE_BELOW or UNIT_FIRST.match(text):
         draft.unsure.append(text)

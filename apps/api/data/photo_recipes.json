@@ -1,0 +1,311 @@
+{
+  "_about": "Public-domain recipes read from photos of their pages by the photo reader's tests (TYL-194), checked line by line against the page. Loaded by scripts/import_photo_recipes.py. Ingredients in braces in old books (\"Carrot } ½ cup each\") are written out one per line.",
+  "sources": {
+    "archive.org": {
+      "name": "Public-domain cookbooks (Internet Archive)"
+    },
+    "nhlbi.nih.gov": {
+      "name": "NHLBI Healthy Eating Recipes"
+    }
+  },
+  "recipes": [
+    {
+      "domain": "archive.org",
+      "source_url": "https://archive.org/details/cu31924087257873/page/n150/mode/1up",
+      "title": "Ox-tail Soup",
+      "summary": "From The Boston Cooking-School Cook Book by Fannie Merritt Farmer (1913), page 117.",
+      "courses": ["soup"],
+      "ingredients": [
+        "1 small ox-tail",
+        "6 cups Brown Stock",
+        "½ cup carrot, cut in fancy shapes",
+        "½ cup turnip, cut in fancy shapes",
+        "½ cup onion, cut in small pieces",
+        "½ cup celery, cut in small pieces",
+        "½ teaspoon salt",
+        "Few grains cayenne",
+        "¼ cup Madeira wine",
+        "1 teaspoon Worcestershire Sauce",
+        "1 teaspoon lemon juice"
+      ],
+      "instructions": [
+        "Cut ox-tail in small pieces, wash, drain, sprinkle with salt and pepper, dredge with flour, and fry in butter ten minutes.",
+        "Add to Brown Stock, and simmer one hour.",
+        "Then add vegetables, which have been parboiled twenty minutes; simmer until vegetables are soft, add salt, cayenne, wine, Worcestershire Sauce, and lemon juice."
+      ]
+    },
+    {
+      "domain": "archive.org",
+      "source_url": "https://archive.org/details/cu31924000498554/page/n60/mode/1up",
+      "title": "Almond Chicken (Hung Yuen Guy Ding)",
+      "summary": "From The Chinese Cook Book by Shiu Wong Chan (1917), page 35. Chinese gravy and primary soup are recipes of their own in the book.",
+      "courses": ["main"],
+      "cuisines": ["Chinese"],
+      "ingredients": [
+        "2 cups almonds",
+        "2 cups onions cut into dice",
+        "2 cups water chestnuts cut into dice",
+        "2 cups mushrooms cut into dice",
+        "1 cup celery cut into dice",
+        "1 pound chicken, without bones"
+      ],
+      "instructions": [
+        "Skin the almonds by putting in boiling water. Fry in boiling oil until they turn yellow.",
+        "Put the water chestnuts, onions, mushrooms, and celery in a hot cooking pan containing some oil, and fry rapidly. Keep them moving, so that each particle receives the same amount of heat. Add water enough to cover and boil for 15 minutes.",
+        "Put the chicken in a hot oiled pan and fry for 2 minutes. Add enough primary soup to cover, and cook, with the cover on, for 10 minutes.",
+        "Add Chinese gravy. Take from the stove at once."
+      ]
+    },
+    {
+      "domain": "archive.org",
+      "source_url": "https://archive.org/details/goodhousekeepin00unkngoog/page/n60/mode/1up",
+      "title": "Chinese Chews",
+      "summary": "From Good Housekeeping's Book of Recipes and Household Discoveries (1920), page 45; sent in from North Bend, Ore.",
+      "courses": ["dessert"],
+      "ingredients": [
+        "1 cupful dates, chopped",
+        "1 cupful English walnuts, chopped",
+        "1 cupful sugar",
+        "¾ cupful pastry flour",
+        "1 teaspoonful baking-powder",
+        "2 eggs",
+        "¼ teaspoonful salt"
+      ],
+      "instructions": [
+        "Mix all dry ingredients together, put in the dates and nuts, and stir in the eggs after beating them light.",
+        "Bake in as thin a sheet as can be spread and when done cut in small squares and roll into balls.",
+        "Then roll them in granulated sugar."
+      ]
+    },
+    {
+      "domain": "archive.org",
+      "source_url": "https://archive.org/details/b32758686/page/n70/mode/1up",
+      "title": "Maple Rice Pudding",
+      "summary": "From Foods That Will Win the War and How to Cook Them by C. Houston Goudiss and Alberta M. Goudiss (1918), page 63.",
+      "courses": ["dessert"],
+      "ingredients": [
+        "½ cup rice",
+        "1½ cups milk",
+        "¼ teaspoon cinnamon",
+        "⅛ teaspoon salt",
+        "⅓ cup maple syrup",
+        "½ cup raisins",
+        "1 egg"
+      ],
+      "instructions": ["Cook in top of double boiler or in steamer 35 minutes."]
+    },
+    {
+      "domain": "archive.org",
+      "source_url": "https://archive.org/details/b21530105/page/n900/mode/1up",
+      "title": "White Stew of Rabbit (Lapin en Blanquette)",
+      "summary": "From Mrs Beeton's Book of Household Management (1906 edition), recipe 1378, page 777.",
+      "courses": ["main"],
+      "servings": 3,
+      "total_minutes": 105,
+      "ingredients": [
+        "1 young rabbit",
+        "¾ of a pint of white stock",
+        "¾ of a pint of milk",
+        "1 oz. of butter",
+        "1 oz. of flour",
+        "1 onion sliced",
+        "1 or 2 strips of celery shredded",
+        "1 blade of mace",
+        "8 white peppercorns",
+        "salt and pepper",
+        ["For the garnish", "2 tablespoonfuls each of finely-shredded carrot, onion and turnip"]
+      ],
+      "instructions": [
+        "Wash and joint the rabbit, place it in a stewpan with the stock and milk, and bring to the boil.",
+        "Add the onion, previously blanched, celery, mace, peppercorns and a little salt, and simmer gently until the rabbit is tender.",
+        "Knead the flour and butter together, and add it, in small pieces, when the rabbit is three-quarters cooked.",
+        "Serve with the sauce strained over, garnished with the vegetables, previously cooked separately."
+      ]
+    },
+    {
+      "domain": "nhlbi.nih.gov",
+      "source_url": "https://www.nhlbi.nih.gov/files/docs/public/heart/cooking.pdf#page=13",
+      "title": "Candied Yams",
+      "summary": "From Heart Healthy Home Cooking African American Style (NHLBI), page 7.",
+      "courses": ["side"],
+      "servings": 6,
+      "ingredients": [
+        "3 medium yams (1½ cups)",
+        "¼ cup brown sugar, packed",
+        "1 teaspoon flour, sifted",
+        "¼ teaspoon salt",
+        "¼ teaspoon ground cinnamon",
+        "¼ teaspoon ground nutmeg",
+        "¼ teaspoon orange peel",
+        "1 teaspoon soft tub margarine",
+        "½ cup orange juice"
+      ],
+      "instructions": [
+        "Preheat oven to 350 degrees Fahrenheit.",
+        "Cut yams in half and boil until tender, but firm (about 20 minutes). When cool enough to handle, peel and slice into ¼-inch thickness.",
+        "Combine sugar, flour, salt, cinnamon, nutmeg, and grated orange peel.",
+        "Place half of sliced yams in medium-sized casserole dish. Sprinkle with spiced sugar mixture.",
+        "Dot with half the amount of margarine.",
+        "Add second layer of yams, using the rest of the ingredients in the order above. Add orange juice.",
+        "Bake uncovered for 20 minutes."
+      ]
+    },
+    {
+      "domain": "nhlbi.nih.gov",
+      "source_url": "https://www.nhlbi.nih.gov/files/docs/public/heart/cooking.pdf#page=17",
+      "title": "Classic Macaroni and Cheese",
+      "summary": "From Heart Healthy Home Cooking African American Style (NHLBI), page 11.",
+      "courses": ["main"],
+      "servings": 8,
+      "ingredients": [
+        "2 cups macaroni",
+        "2 cups onions, chopped",
+        "2 cups evaporated fat-free milk",
+        "1 medium egg, beaten",
+        "¼ teaspoon black pepper",
+        "1¼ cups low-fat cheddar cheese, finely shredded",
+        "nonstick cooking spray, as needed"
+      ],
+      "instructions": [
+        "Cook macaroni according to directions—but do not add salt to the cooking water. Drain and set aside.",
+        "Spray casserole dish with nonstick cooking spray.",
+        "Preheat oven to 350 degrees Fahrenheit.",
+        "Lightly spray saucepan with nonstick cooking spray. Add onions to saucepan and saute for about 3 minutes.",
+        "In another bowl, combine macaroni, onions, and the rest of the ingredients and mix thoroughly.",
+        "Transfer mixture into casserole dish.",
+        "Bake for 25 minutes or until bubbly. Let stand for 10 minutes before serving."
+      ]
+    },
+    {
+      "domain": "nhlbi.nih.gov",
+      "source_url": "https://www.nhlbi.nih.gov/files/docs/public/heart/cooking.pdf#page=24",
+      "title": "Crispy Oven-Fried Chicken",
+      "summary": "From Heart Healthy Home Cooking African American Style (NHLBI), page 18.",
+      "courses": ["main"],
+      "servings": 10,
+      "ingredients": [
+        "½ cup fat-free milk or buttermilk",
+        "1 teaspoon poultry seasoning",
+        "1 cup cornflakes, crumbled",
+        "1½ tablespoons onion powder",
+        "1½ tablespoons garlic powder",
+        "2 teaspoons black pepper",
+        "2 teaspoons dried hot pepper, crushed",
+        "1 teaspoon ginger, ground",
+        "8 pieces chicken, skinless (4 breasts, 4 drumsticks)",
+        "a few shakes paprika",
+        "1 teaspoon vegetable oil"
+      ],
+      "instructions": [
+        "Preheat oven to 350 degrees Fahrenheit.",
+        "Add ½ teaspoon of poultry seasoning to milk.",
+        "Combine all other spices with cornflake crumbs, and place in plastic bag.",
+        "Wash chicken and pat dry. Dip chicken into milk and shake to remove excess. Quickly shake in bag with seasonings and crumbs, and remove the chicken from the bag.",
+        "Refrigerate chicken for 1 hour.",
+        "Remove chicken from refrigerator and sprinkle lightly with paprika for color.",
+        "Space chicken evenly on greased baking pan.",
+        "Cover with aluminum foil and bake for 40 minutes. Remove foil and continue baking for another 30–40 minutes or until meat can easily be pulled away from the bone with fork. Drumsticks may require less baking time than breasts. Crumbs will form crispy “skin.” Do not turn chicken during baking."
+      ]
+    },
+    {
+      "domain": "nhlbi.nih.gov",
+      "source_url": "https://www.nhlbi.nih.gov/files/docs/public/heart/cooking.pdf#page=34",
+      "title": "1-2-3 Peach Cobbler",
+      "summary": "From Heart Healthy Home Cooking African American Style (NHLBI), page 28.",
+      "courses": ["dessert"],
+      "servings": 8,
+      "ingredients": [
+        "½ teaspoon ground cinnamon",
+        "1 tablespoon vanilla extract",
+        "2 tablespoons cornstarch",
+        "1 cup peach nectar",
+        "¼ cup pineapple juice or peach juice (if desired, use juice reserved from canned peaches)",
+        "2 16-ounce cans of peaches, packed in juice, drained, (or 1¾ pounds, fresh, sliced)",
+        "1 tablespoon tub margarine",
+        "1 cup dry pancake mix",
+        "⅔ cup all-purpose flour",
+        "½ cup sugar",
+        "⅔ cup fat-free evaporated milk",
+        "½ teaspoon nutmeg",
+        "1 tablespoon brown sugar",
+        "nonstick cooking spray, as needed"
+      ],
+      "instructions": [
+        "Preheat oven to 400 degrees Fahrenheit.",
+        "Combine cinnamon, vanilla, cornstarch, peach nectar, and juice in saucepan over medium heat. Stir constantly until mixture thickens and bubbles.",
+        "Add sliced peaches to mixture.",
+        "Reduce heat and simmer for 5–10 minutes.",
+        "In another saucepan, melt margarine and set aside.",
+        "Lightly spray 8-inch-square glass dish with cooking spray. Pour hot peach mixture into dish.",
+        "In another bowl, combine pancake mix, flour, sugar, and melted margarine. Stir in milk. Quickly spoon this mixture over peach mixture.",
+        "Combine nutmeg and brown sugar. Sprinkle mixture on top of batter.",
+        "Bake for 15–20 minutes or until golden brown.",
+        "Cool and cut into eight squares."
+      ]
+    },
+    {
+      "domain": "nhlbi.nih.gov",
+      "source_url": "https://www.nhlbi.nih.gov/files/docs/public/heart/sp_recip.pdf#page=30",
+      "title": "Puerto Rican Yellow Plantain and Meat Casserole",
+      "summary": "From Delicious Heart Healthy Latino Recipes (NHLBI), page 18.",
+      "courses": ["main"],
+      "cuisines": ["Puerto Rican"],
+      "servings": 12,
+      "ingredients": [
+        ["Meat Filling Layer", "1½ pounds lean ground beef"],
+        ["Meat Filling Layer", "2 medium green peppers without seeds, chopped"],
+        ["Meat Filling Layer", "1 medium yellow onion, chopped"],
+        ["Meat Filling Layer", "3 bay leaves"],
+        ["Meat Filling Layer", "¼ cup cilantro, chopped"],
+        ["Meat Filling Layer", "1 cup low-sodium beef broth"],
+        ["Meat Filling Layer", "5 ajicitos (tiny sweet peppers)"],
+        ["Meat Filling Layer", "½ tablespoon annatto paste (achiote)"],
+        ["Meat Filling Layer", "2 garlic cloves, finely chopped"],
+        ["Meat Filling Layer", "1 cup tomato sauce"],
+        ["Dough", "8 large yellow plantains, ripe and peeled"],
+        ["Dough", "10 cups water"],
+        ["Dough", "2 tablespoons olive oil"],
+        ["Other Layers", "5 egg whites, beaten"],
+        ["Other Layers", "1½ cups cooked green beans"],
+        ["Other Layers", "½ cup low-fat mozzarella, shredded"]
+      ],
+      "instructions": [
+        "Preheat oven to 350 °F.",
+        "Brown the meat in a large pot. Drain the fat and add the remaining filling ingredients. Cook over medium heat for 5 minutes. Set aside.",
+        "Boil the peeled plantains in 10 cups of water until soft, then drain. In a large bowl, mash the plantains, then add the olive oil. Mix well, making it into a soft dough. In a separate bowl, beat the egg whites until they are foamy.",
+        "Spread half of the plantain dough in an 11\" x 14\" baking pan. Add a layer of the meat filling, egg whites, and half of the green beans.",
+        "Repeat these layers, and top with a final layer of plantains and egg whites. Sprinkle with the mozzarella cheese.",
+        "Bake for 20 minutes."
+      ]
+    },
+    {
+      "domain": "nhlbi.nih.gov",
+      "source_url": "https://www.nhlbi.nih.gov/files/docs/public/heart/sp_recip.pdf#page=54",
+      "title": "Chayote Salad With Lemony Hot Sauce",
+      "summary": "From Delicious Heart Healthy Latino Recipes (NHLBI), page 42.",
+      "courses": ["salad"],
+      "servings": 6,
+      "ingredients": [
+        "2 malagueta peppers, drained and finely chopped",
+        "½ cup onion, finely chopped",
+        "1½ teaspoons garlic, minced",
+        "¼ cup lemon juice",
+        "2 teaspoons olive oil",
+        "3 small chayote squash or yellow summer squash, peeled, seeded, and sliced",
+        "½ cup red bell pepper, seeded and chopped",
+        "½ cup green bell pepper, seeded and chopped",
+        "2 medium plum tomatoes, diced",
+        "¼ teaspoon ground black pepper"
+      ],
+      "instructions": [
+        "Combine the malagueta peppers in a food processor or blender and process them until the mixture is a thick paste.",
+        "Gradually add half of the chopped onion and garlic and continue to process, scraping the sides of the container to blend all ingredients into the paste. Add the lemon juice and process again to mix.",
+        "Transfer the sauce to a glass bowl, cover with plastic wrap, and allow the mixture to stand for 30 minutes.",
+        "In a large heavy skillet, heat the olive oil over medium heat. Add the remaining onion and minced garlic. Saute for 2 minutes, add the chayote or summer squash, and continue to saute, stirring occasionally for about 5 minutes.",
+        "Add the red and green peppers and allow to cook for another 5 minutes. Add the black pepper and remove the pan from the heat.",
+        "Place the sauteed vegetables in the refrigerator and chill for 2 hours.",
+        "When ready to serve, arrange the vegetables on a large platter and drizzle with a small amount of sauce. Sprinkle with the chopped tomato for added color. Add black pepper as desired."
+      ]
+    }
+  ]
+}

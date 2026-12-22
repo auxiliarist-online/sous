@@ -794,3 +794,66 @@ class TestRecordRead:
             "p_month_cap": 900,
             "p_day_cap": 40,
         }
+
+
+def test_run_in_lists_split_at_amounts_and_seasonings() -> None:
+    from app.recipes.photos import _split_run_in
+
+    assert _split_run_in(
+        "I young rabbit, 4 ozs. of bacon, I onion cut into dice, salt and pepper. "
+        "For the garnish: 2 tablespoonfuls each of carrot, onion and turnip."
+    ) == [
+        "1 young rabbit",
+        "4 ozs. of bacon",
+        "1 onion cut into dice",
+        "salt and pepper",
+        "For the garnish:",
+        "2 tablespoonfuls each of carrot, onion and turnip",
+    ]
+
+
+def test_nutrition_panel_lines_are_not_ingredients() -> None:
+    from app.recipes.photos import _nutrition
+
+    for text in ["Calories", "Total Fat 3 g", "1,315 mg", "Serving size: ½ cup", "200"]:
+        assert _nutrition(text), text
+    for text in ["8 servings", "1 egg", "2 cups milk", "Protein powder", "1 c sugar"]:
+        assert not _nutrition(text), text
+
+
+def test_a_word_beside_an_item_on_its_row_carries_it_on() -> None:
+    # A handwritten card: Vision reads "separated" as a block of its own,
+    # to the right of "3 eggs" on the same row.
+    draft = recipe_from_pages(
+        [
+            blocks_of(
+                page(
+                    block(60, 40, 880, [["Lemon Sponge Cake"]], h=48),
+                    block(60, 140, 200, [["2 t butter"]]),
+                    block(60, 180, 100, [["3 eggs"]]),
+                    # 2.5 line heights along: past a word space, short of a column.
+                    block(170, 180, 120, [["separated"]]),
+                    block(60, 220, 200, [["1 c sugar", "Pinch salt"]]),
+                    block(60, 320, 880, [["Cream butter and sugar, add the yolks and salt."]]),
+                )
+            )
+        ]
+    )
+    assert draft.ingredients == ["2 t butter", "3 eggs separated", "1 c sugar", "Pinch salt"]
+
+
+def test_a_wrapped_nutrient_word_stays_with_its_ingredient() -> None:
+    draft = recipe_from_pages(
+        [
+            blocks_of(
+                page(
+                    block(60, 40, 880, [["Oat Bars"]], h=48),
+                    block(60, 140, 160, [["2 cups oats", "1 cup brown", ">sugar", "½ cup butter"]]),
+                    block(60, 320, 880, [["Heat the oven.", "Mix the oats, sugar and fat."]]),
+                    block(60, 420, 880, [["Bake 20 minutes."]]),
+                )
+            )
+        ]
+    )
+    assert "1 cup brown sugar" in draft.ingredients
+    assert draft.instructions and draft.instructions[-1].startswith("Bake")
