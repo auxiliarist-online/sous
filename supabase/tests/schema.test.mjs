@@ -4472,6 +4472,69 @@ describe('NHLBI recipes (TYL-42)', () => {
   })
 })
 
+describe('public-domain cookbook scans (TYL-194)', () => {
+  it('keeps the steps of recipes read from old cookbooks', async () => {
+    const { published, visibility, instructions } = await as(
+      'service_role',
+      null,
+      async () => {
+        const {
+          rows: [{ r }],
+        } = await db.query('select import_recipe($1) as r', [
+          {
+            added_by: null,
+            // As scripts/import_photo_recipes.py sends it.
+            source: {
+              domain: 'archive.org',
+              name: 'Public-domain cookbooks (Internet Archive)',
+            },
+            recipe: {
+              source_url:
+                'https://archive.org/details/test-book/page/n1/mode/1up',
+              title: 'Test pudding (TYL-194)',
+              summary: 'From a test cook book (1913).',
+              instructions: ['Cook in top of double boiler 35 minutes.'],
+            },
+            ingredients: [{ line_no: 0, raw_text: '½ cup rice' }],
+          },
+        ])
+        const {
+          rows: [src],
+        } = await db.query(
+          "select id from recipe_sources where domain = 'archive.org'",
+        )
+        const {
+          rows: [{ n }],
+        } = await db.query('select publish_licensed_recipes($1) as n', [src.id])
+        const {
+          rows: [rec],
+        } = await db.query(
+          'select visibility, instructions from recipes where id = $1',
+          [r.recipe_id],
+        )
+        return { published: n, ...rec }
+      },
+    )
+    assert.equal(published, 1)
+    assert.equal(visibility, 'public')
+    assert.deepEqual(instructions, ['Cook in top of double boiler 35 minutes.'])
+  })
+
+  it('is a public-domain source, never crawled', async () => {
+    const { rows } = await db.query(
+      `select content_rights, crawl_enabled, license_name
+       from recipe_sources where domain = 'archive.org'`,
+    )
+    assert.deepEqual(rows, [
+      {
+        content_rights: 'public_domain',
+        crawl_enabled: false,
+        license_name: 'Public domain',
+      },
+    ])
+  })
+})
+
 describe('the Seasonal page (TYL-90)', () => {
   const SEA = '00000000-0000-0000-0000-000000009001'
 

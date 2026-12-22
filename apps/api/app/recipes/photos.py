@@ -747,11 +747,14 @@ def _continues(
 def _join(lines: list[Line], keep_hyphens: bool = False) -> str:
     """Lines as one text. A word broken with a hyphen at a line's end is
     mended in prose ("rap-idly"); in an ingredient the hyphen is more likely
-    the word's own ("store-bought", "flat-leaf"), so it stays."""
+    the word's own ("store-bought", "flat-leaf"), so it stays. Before a
+    capital it is always the word's own ("Whole-" "Wheat Spaghetti")."""
     text = ""
     for ln in lines:
         if text.endswith("-") and ln.text[:1].islower():
             text = (text if keep_hyphens else text[:-1]) + ln.text
+        elif re.search(r"\w-$", text) and ln.text[:1].isupper():
+            text += ln.text
         else:
             text = f"{text} {ln.text}".strip()
     return text
