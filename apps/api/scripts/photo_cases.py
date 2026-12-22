@@ -27,6 +27,7 @@ import base64
 import difflib
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -166,16 +167,30 @@ def _show(draft: Draft) -> None:
             print(f"    {text[:100]}")
 
 
+FRACTIONS = {"½": "1/2", "⅓": "1/3", "⅔": "2/3", "¼": "1/4", "¾": "3/4", "⅛": "1/8"}
+
+
 def _norm(text: str) -> str:
     """An ingredient line compared loosely: spacing and case don't count."""
     return " ".join(text.lower().split())
 
 
+def _slashed(text: str) -> str:
+    """Fractions written with a slash ("1⅓" is "1 1/3"), as Vision often reads them."""
+    for glyph, frac in FRACTIONS.items():
+        text = re.sub(rf"(\d){glyph}", rf"\1 {frac}", text).replace(glyph, frac)
+    return text
+
+
 def _alike(a: str, b: str) -> bool:
     """Two lines that are the same item: equal, or nearly (Vision misread a
-    letter or a fraction), so the score measures how lines are put together
-    rather than how well Vision reads print."""
-    return a == b or difflib.SequenceMatcher(a=a, b=b, autojunk=False).ratio() >= 0.85
+    letter, or wrote "⅓" as "1/3"), so the score measures how lines are put
+    together rather than how well Vision reads print."""
+
+    def close(x: str, y: str) -> bool:
+        return x == y or difflib.SequenceMatcher(a=x, b=y, autojunk=False).ratio() >= 0.85
+
+    return close(a, b) or close(_slashed(a), _slashed(b))
 
 
 def score_case(case: dict[str, Any]) -> tuple[float, list[str]]:
@@ -206,7 +221,7 @@ def score_case(case: dict[str, Any]) -> tuple[float, list[str]]:
         score *= 0.9
         notes.append(f"  title: {draft.title!r} (expected {titles[0]!r})")
     notes += [f"  - {w}" for w in missing] + [f"  + {g}" for g in extra]
-    return score, notes
+    return round(score, 4), notes  # a floor shouldn't depend on float noise
 
 
 def main() -> None:

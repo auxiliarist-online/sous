@@ -206,7 +206,7 @@ class _Word:
 
 
 # What a list's bullets read as: these start an item and aren't its text.
-BULLETS = frozenset("■□▪▫●•◦○◆◇♦►▶▸➤➢✓✔☐▢❑❏")
+BULLETS = frozenset("■□▪▫●•◦○◆◇♦►▶▸➤➢✓✔☐▢❑❏⚫⚪‣∙◉")
 
 
 def _word(w: dict[str, Any], upright: Callable[[Point], Point]) -> _Word | None:
@@ -730,6 +730,8 @@ def _continues(
     size = max(ln.height, 1.0)
     if ln.bullet:
         return False
+    if SEASONING.match(text) or re.match(r"^(?:salt|pepper)\b.{0,25}\bto taste\b", text, re.I):
+        return False  # "Salt to taste", "Cooking spray": an item of its own
     if ln.left - margin > 0.8 * size:
         return True
     # Lower case carries on, unless this list starts its items in lower case
@@ -739,8 +741,6 @@ def _continues(
         return True
     if OPEN_END.search(prev.text) or prev.text.count("(") > prev.text.count(")"):
         return True
-    if SEASONING.match(text) or re.match(r"^(?:salt|pepper)\b.{0,25}\bto taste\b", text, re.I):
-        return False  # "Salt to taste": an item of its own
     return prev.right >= right - 1.5 * size and not QUANTITY.match(text)
 
 
@@ -1171,8 +1171,50 @@ STEPS_RUN_IN = re.compile(
 NOTE_RUN_IN = re.compile(r"^\W*(?:time|average cost|seasonable|note)" + _LABEL_END, re.I)
 # What an item can be without an amount, in a run-in list ("…, salt and pepper").
 SEASONING = re.compile(
-    r"^(?:salt|pepper|salt and pepper|pepper and salt|seasoning)(?: to taste)?\.?$", re.I
+    r"^(?:salt|pepper|salt and pepper|pepper and salt|seasoning|(?:nonstick )?cooking spray)"
+    r"(?: to taste| as needed)?\.?$",
+    re.I,
 )
+# A web page's buttons and labels around a recipe card, in a screenshot:
+# "Print", "Pin", "4.8 from 212 votes", "Jump to Recipe", "1x 2x 3x".
+WEB_CHROME = re.compile(
+    r"^\W*(?:print(?: recipe)?|pin(?: recipe)?|save|share|rate(?: this recipe)?|jump to recipe|"
+    r"advertisement|cook mode|(?:1x\s*)?2x\s*3x.*|us\s*[-·|]?\s*metric|"
+    r"\d(?:\.\d)?\s*(?:from|stars?)\s*\d+\s*(?:votes?|ratings?|reviews?)|\(?\d+ reviews?\)?|"
+    r"(?:course|cuisine|keyword|author|equipment)\b.{0,40})\W*$",
+    re.I,
+)
+# A time or servings label without its value ("Prep Time" over "20 mins").
+META_LABEL = re.compile(
+    r"^\W*(?:prep(?:aration)?|cook(?:ing)?|bake|total|active|inactive)\s+time\W*$"
+    r"|^\W*(?:servings|serves|yield|makes)\W*$",
+    re.I,
+)
+VALUE = re.compile(r"^\W*\d+(?:\.\d+)?\s*(?:(?:hours?|hrs?|h|minutes?|mins?|m)\b.*)?$", re.I)
+
+
+def _pair_labels(lines: list[Line]) -> None:
+    """Join a time or servings label to its value set below or beside it
+    ("Prep Time" / "20 mins" is "Prep Time 20 mins"); the value line is
+    emptied, to be left out."""
+    for label in lines:
+        if not META_LABEL.match(label.text):
+            continue
+        size = max(label.height, 1.0)
+        for v in lines:
+            below = (
+                v.left < label.right
+                and label.left < v.right
+                and 0 <= v.top - label.bottom < 1.5 * size
+            )
+            beside = (
+                abs(_middle(v) - _middle(label)) < 0.5 * size
+                and 0 <= v.left - label.right < 4 * size
+            )
+            if v is not label and (below or beside) and VALUE.match(v.text):
+                label.text = f"{label.text.rstrip(':')} {v.text}"
+                v.text = ""
+                break
 
 
 def _run_in(text: str) -> int:
@@ -1237,12 +1279,14 @@ def recipe_from_pages(pages: list[list[Block]]) -> Draft:
     last_item: list[Line] | None = None  # the lines of the last ingredient
     step_lines: list[Line] = []  # the last line of each step so far
     done = False  # reached the next recipe
+    headed = False  # passed an "Ingredients" heading
     for blocks in ordered:
         if done:
             break
         last_item = None  # an item doesn't carry on onto the next page
         page_lines = [ln for b in blocks for p in b.paragraphs for ln in p]
         panel = _panel(page_lines)
+        _pair_labels(page_lines)
         # Whether this book starts ingredient lines in lower case: its style,
         # so judged across the page's lists (prose has lower-case lines too).
         lower_items = any(
@@ -1265,6 +1309,8 @@ def recipe_from_pages(pages: list[list[Block]]) -> Draft:
                         # A nutrition panel; its servings line counts first.
                         _meta(ln.text, draft)
                         continue
+                    if not ln.text or WEB_CHROME.match(ln.text):
+                        continue  # a value joined to its label, or a page's button
                     # Furniture first: a footer's numbers aren't the recipe's.
                     if _furniture_line(ln, b, page_lines):
                         if re.search(r"[A-Za-z]{2}", ln.text):
@@ -1296,6 +1342,12 @@ def recipe_from_pages(pages: list[list[Block]]) -> Draft:
                     draft.skipped.append(text)
                     continue
                 if INGREDIENTS_HEAD.match(text):
+                    if not headed and not draft.instructions:
+                        # What looked like a list before "Ingredients" wasn't
+                        # one (a card's header: "Course Main").
+                        draft.skipped += draft.ingredients
+                        draft.ingredients, draft.unsure = [], []
+                    headed = True
                     mode, last_item = "ingredients", None
                     continue
                 if STEPS_HEAD.match(text):
