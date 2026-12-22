@@ -794,3 +794,28 @@ class TestRecordRead:
             "p_month_cap": 900,
             "p_day_cap": 40,
         }
+
+
+def test_run_in_lists_split_at_amounts_and_seasonings() -> None:
+    from app.recipes.photos import _split_run_in
+
+    assert _split_run_in(
+        "I young rabbit, 4 ozs. of bacon, I onion cut into dice, salt and pepper. "
+        "For the garnish: 2 tablespoonfuls each of carrot, onion and turnip."
+    ) == [
+        "1 young rabbit",
+        "4 ozs. of bacon",
+        "1 onion cut into dice",
+        "salt and pepper",
+        "For the garnish:",
+        "2 tablespoonfuls each of carrot, onion and turnip",
+    ]
+
+
+def test_nutrition_panel_lines_are_not_ingredients() -> None:
+    from app.recipes.photos import _nutrition
+
+    for text in ["Calories", "Total Fat 3 g", "1,315 mg", "Serving size: ½ cup", "200"]:
+        assert _nutrition(text), text
+    for text in ["8 servings", "1 egg", "2 cups milk", "Protein powder"]:
+        assert not _nutrition(text), text
